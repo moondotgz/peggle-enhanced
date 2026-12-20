@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Minimal MonoGame DesktopGL game used to bring up the Switch homebrew runtime (mono-nx).
+    mono-nx ships the .NET 9 base class library, so this targets net9.0, not the net10.0 the rest of the game uses.
+    Build: Switch/build.sh hello
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- The Switch build loads the managed .dll files; no native apphost is needed. -->
+    <UseAppHost>false</UseAppHost>
+    <TieredPGO>false</TieredPGO>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="MonoGame.Framework.DesktopGL" Version="3.8.4.1" />
+  </ItemGroup>
+</Project>
