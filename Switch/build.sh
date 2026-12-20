@@ -3,6 +3,7 @@
 #
 #   Switch/build.sh hello              # Switch/HelloSwitch bring-up test
 #   Switch/build.sh peggle [HD|iPhone] # the game (default edition HD)
+#   Switch/build.sh peggle-aot [HD|iPhone] # the game with its hot assemblies AOT-compiled (much faster, see aot.sh)
 #
 # Needs: the .NET SDK, Docker, and a mono-nx toolchain folder (MONO_NX) holding
 #   mono-nx/      a clone of https://github.com/exelix11/mono-nx with mono-nx-sdk-linux-x64.zip unpacked in it
@@ -19,12 +20,14 @@ IMAGE="${DEVKITPRO_IMAGE:-devkitpro/devkita64:20260219}"
 
 BUILD_ARGS=()
 COPY_CONTENT=0
+AOT=0
 case "${1:-hello}" in
     hello)
         NAME=HelloSwitch
         PROJECT="$HERE/HelloSwitch/HelloSwitch.csproj"
         ;;
-    peggle)
+    peggle|peggle-aot)
+        [ "$1" = peggle-aot ] && AOT=1
         EDITION="${2:-HD}"
         case "$EDITION" in
             HD) NAME=PeggleHD ;;
@@ -36,7 +39,7 @@ case "${1:-hello}" in
         COPY_CONTENT=1
         ;;
     *)
-        echo "usage: $0 hello | peggle [HD|iPhone]" >&2
+        echo "usage: $0 hello | peggle [HD|iPhone] | peggle-aot [HD|iPhone]" >&2
         exit 1
         ;;
 esac
@@ -54,10 +57,17 @@ mkdir -p "$MANAGED" "$SD/switch/$NAME"
 echo "== Building managed code"
 dotnet build "$PROJECT" -c Release -o "$MANAGED" -v quiet -nologo "${BUILD_ARGS[@]}"
 
+AOT_ARGS=()
+if [ "$AOT" = 1 ]; then
+    "$HERE/aot.sh" "$MANAGED" "$OUT/aot"
+    AOT_ARGS=(-v "$OUT/aot:/aot:ro")
+fi
+
 echo "== Building $NAME.nro"
 docker run --rm -u "$(id -u):$(id -g)" \
-    -v "$HERE/native:/native" -v "$MONO_NX:/mono-nx:ro" -w /native "$IMAGE" \
-    make MONO_NX=/mono-nx TARGET="$NAME" LAUNCH_ASSEMBLY="$NAME.dll" APP_TITLE="$NAME"
+    -v "$HERE/native:/native" -v "$MONO_NX:/mono-nx:ro" "${AOT_ARGS[@]}" -w /native "$IMAGE" \
+    make MONO_NX=/mono-nx TARGET="$NAME" LAUNCH_ASSEMBLY="$NAME.dll" APP_TITLE="$NAME" \
+        AOT_DIR="$([ "$AOT" = 1 ] && echo /aot)"
 
 echo "== Assembling SD card folder"
 cp "$HERE/native/out/$NAME/$NAME.nro" "$SD/switch/$NAME/"

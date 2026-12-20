@@ -32,6 +32,12 @@ The game itself builds the same way with `Switch/build.sh peggle` (or `peggle iP
 shared projects for net9.0 with `PEGGLE_SWITCH` defined, which makes the game run as on phones (full screen, touch,
 lazy loading). Saves go to `save/` and custom level packs to `levelpacks/`, next to the `.nro`.
 
+`Switch/build.sh peggle-aot` builds the same thing with the game's assemblies, `System.Private.CoreLib`,
+`System.Collections` and `System.Linq` compiled to native code by mono-nx's AOT cross compiler (`aot.sh`); mono then
+runs in `MONO_AOT_MODE_INTERP`, which interprets only what wasn't compiled. The `.nro` grows to about 120 MB. The
+game's `.dll` files next to it must come from the same build: mono ignores AOT code compiled from another copy.
+AArch64 branches reach 128 MB, which limits how much can be compiled (see the list in `aot.sh`).
+
 To test without going through Hekate's USB mass storage, run haze (MTP) from the Homebrew Menu and use
 `Switch/mtp.sh push peggle` (the `.nro` and `.dll` files; `push-all` sends Content too, slowly) and
 `Switch/mtp.sh log` (fetches `sd:/mono/log.txt` into `Switch/out/logs`). It needs KDE's `kioclient`.

@@ -13,6 +13,8 @@
 #   LAUNCH_ASSEMBLY  - managed entry assembly next to the .nro, e.g. HelloSwitch.dll
 # Optional:
 #   APP_TITLE, APP_AUTHOR, APP_VERSION, ICON
+#   AOT_DIR          - output of ../aot.sh: its .o files are linked in, mono_symbols.h registers them,
+#                      and mono runs AOT code with the interpreter as fallback (source/main.c)
 #---------------------------------------------------------------------------------
 .SUFFIXES:
 
@@ -40,7 +42,11 @@ MONO_NX_SHARED		:= $(MONO_NX)/native/shared
 MONO_LIB			:= $(MONO_NX_ROOT)/artifacts/obj/mono/libnx.arm64.Debug
 NATIVE_LIB			:= $(MONO_NX_ROOT)/artifacts/bin/native/net9.0-libnx-Debug-arm64
 
+ifeq ($(strip $(AOT_DIR)),)
 BUILD		:=	build/$(TARGET)
+else
+BUILD		:=	build/$(TARGET)-aot
+endif
 APP_TITLE	?=	$(TARGET)
 APP_AUTHOR	?=	Peggle Enhanced
 APP_VERSION	?=	0.1
@@ -64,13 +70,23 @@ CFLAGS	+=	$(INCLUDE) -D__SWITCH__ \
 			-DLAUNCH_ASSEMBLY=\"$(LAUNCH_ASSEMBLY)\" \
 			-DAPP_FOLDER=\"$(TARGET)\"
 
+ifneq ($(strip $(AOT_DIR)),)
+CFLAGS	+=	-DPEGGLE_AOT=1 -I$(AOT_DIR)
+endif
+
 CXXFLAGS	:= $(CFLAGS) -fno-rtti -fno-exceptions -std=c++17
 
 ASFLAGS	:=	-g $(ARCH)
 LDFLAGS	=	-specs=$(DEVKITPRO)/libnx/switch.specs -g $(ARCH) -Wl,-Map,$(notdir $*.map) \
-			-Wl,--wrap=fopen # line-buffered log, see source/main.c
+			-Wl,--wrap=fopen -Wl,--wrap=abort # line-buffered log, clean exit on abort: see source/main.c
+
+ifneq ($(strip $(AOT_DIR)),)
+# writable heap memory passed to mono-nx's codeman, see source/aot_codeman.c
+LDFLAGS	+=	-Wl,--wrap=mono_codeman_enable_write_ex -Wl,--wrap=mono_codeman_disable_write_ex
+endif
 
 LIBS	:=  \
+			$(sort $(wildcard $(AOT_DIR)/*.o)) \
 			$(NATIVE_LIB)/libSystem.IO.Compression.Native.a \
 			$(NATIVE_LIB)/libSystem.Globalization.Native.a \
 			$(NATIVE_LIB)/libSystem.Native.a \

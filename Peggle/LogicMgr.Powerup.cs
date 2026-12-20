@@ -710,6 +710,8 @@ namespace Sexy
             {
                 return;
             }
+            // Port addition: the level is won, so its next one is known; the fever leaves time to read its art.
+            mBoard.PreloadNextLevel();
             if (mSlowMoSound != null)
             {
                 mBoard.mSoundMgr.AddFadeSound(mSlowMoSound);

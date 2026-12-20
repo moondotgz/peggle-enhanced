@@ -12,6 +12,13 @@ namespace Peggle.Switch
 
         public static void Main(string[] args)
         {
+            // mono-nx doesn't read runtimeconfig.json, so the class library's feature switches are set here, before
+            // anything starts the types that read them. EventSource (runtime tracing) has nothing to send events to
+            // on the Switch, and in AOT builds starting it fails: ArrayPoolEventSource's static constructor sets up
+            // an EventSource, which loads a resource string, which rents from ArrayPool<byte>, which reads
+            // ArrayPoolEventSource.Log while that constructor is still running (null) and throws, recursively.
+            AppContext.SetSwitch("System.Diagnostics.Tracing.EventSource.IsSupported", false);
+
             // mono-nx starts in the .nro's folder (sdmc:/switch/<name>), which holds the game data next to it.
             // .NET treats paths the Unix way: a full path must start with '/', and "sdmc:/..." is taken as a
             // relative path (a debug assertion in the class library). libnx sends "/..." to the SD card anyway.

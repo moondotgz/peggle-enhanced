@@ -309,8 +309,15 @@ namespace Sexy
             // Port addition: held menu directions repeat, and the selection follows the screen on top.
             MenuNav.Update(GlobalStaticVars.gSexyAppBase, gameTime.ElapsedGameTime.TotalSeconds);
             long aStart = System.Diagnostics.Stopwatch.GetTimestamp();
+            PerfStats.ImageSnapshot anImagesBefore = gPerf ? PerfStats.ImageSnapshot.Take() : default;
+            PerfStats.GcSnapshot aGcBefore = gPerf ? PerfStats.GcSnapshot.Take() : default;
             GlobalStaticVars.gSexyAppBase.UpdateApp();
-            mPerfUpdateTicks += System.Diagnostics.Stopwatch.GetTimestamp() - aStart;
+            long anUpdateTicks = System.Diagnostics.Stopwatch.GetTimestamp() - aStart;
+            mPerfUpdateTicks += anUpdateTicks;
+            if (gPerf && PerfStats.Ms(anUpdateTicks) >= PerfStats.SLOW_FRAME_MS)
+            {
+                Console.WriteLine($"[perf] slow update {PerfStats.Ms(anUpdateTicks):F1}ms, {PerfStats.ImageSnapshot.Take().Since(anImagesBefore)}, {PerfStats.GcSnapshot.Take().Since(aGcBefore)}");
+            }
             base.Update(gameTime);
         }
 
@@ -337,11 +344,18 @@ namespace Sexy
             {
                 base.GraphicsDevice.Clear(Color.Black);
                 long aStart = System.Diagnostics.Stopwatch.GetTimestamp();
+                PerfStats.ImageSnapshot anImagesBefore = gPerf ? PerfStats.ImageSnapshot.Take() : default;
+                PerfStats.GcSnapshot aGcBefore = gPerf ? PerfStats.GcSnapshot.Take() : default;
                 GlobalStaticVars.gSexyAppBase.DrawGame(gameTime);
                 base.Draw(gameTime);
                 if (gPerf)
                 {
-                    PerfFrame(System.Diagnostics.Stopwatch.GetTimestamp() - aStart);
+                    long aDrawTicks = System.Diagnostics.Stopwatch.GetTimestamp() - aStart;
+                    if (PerfStats.Ms(aDrawTicks) >= PerfStats.SLOW_FRAME_MS)
+                    {
+                        Console.WriteLine($"[perf] slow draw {PerfStats.Ms(aDrawTicks):F1}ms, {PerfStats.ImageSnapshot.Take().Since(anImagesBefore)}, {PerfStats.GcSnapshot.Take().Since(aGcBefore)}");
+                    }
+                    PerfFrame(aDrawTicks);
                 }
                 DebugScript.AfterDraw(base.GraphicsDevice);
             }
@@ -415,6 +429,7 @@ namespace Sexy
             }
             GamePadState pad = GamePad.GetState(PlayerIndex.One);
 #if PEGGLE_SWITCH
+            pad = SwitchFaceButtons(pad);
             if (mSwitchPadLogged != pad.IsConnected)
             {
                 mSwitchPadLogged = pad.IsConnected;
@@ -509,6 +524,34 @@ namespace Sexy
         /// Port addition (controller): Back and B go back (Android's back button); then the game takes the pad if it
         /// wants it (the board), or else it works the menus (MenuNav).
         /// </summary>
+#if PEGGLE_SWITCH
+        // MonoGame reports face buttons by position, Xbox style (A is the bottom one), and the game is written
+        // for that: A confirms and fires, B goes back. Switch players expect the right button (labelled A) to
+        // confirm and the bottom one (B) to go back, so the labels win here: A and B swap, and so do X and Y.
+        private static readonly Buttons[] mSwitchAllButtons = Enum.GetValues<Buttons>();
+
+        private static GamePadState SwitchFaceButtons(GamePadState thePad)
+        {
+            if (!thePad.IsConnected)
+                return thePad;
+
+            Buttons aButtons = 0;
+            foreach (Buttons aButton in mSwitchAllButtons)
+            {
+                if (thePad.IsButtonDown(aButton))
+                    aButtons |= aButton switch
+                    {
+                        Buttons.A => Buttons.B,
+                        Buttons.B => Buttons.A,
+                        Buttons.X => Buttons.Y,
+                        Buttons.Y => Buttons.X,
+                        _ => aButton,
+                    };
+            }
+            return new GamePadState(thePad.ThumbSticks, thePad.Triggers, new GamePadButtons(aButtons), thePad.DPad);
+        }
+#endif
+
         private void HandleGamePad(SexyAppBase theApp, GamePadState thePad, GameTime theTime)
         {
             if ((thePad.Buttons.Back == ButtonState.Pressed && previousGamepadState.Buttons.Back == ButtonState.Released) ||
@@ -528,7 +571,9 @@ namespace Sexy
         }
 
         // SEXY_PERF=1 (port debug aid): logs average update/draw CPU time and GPU draw calls once a second.
-        private static readonly bool gPerf = Environment.GetEnvironmentVariable("SEXY_PERF") == "1";
+        private static readonly bool gPerf = PerfStats.Enabled;
+
+        private PerfStats.ImageSnapshot mPerfImages;
 
         private long mPerfUpdateTicks;
 
@@ -558,7 +603,9 @@ namespace Sexy
             double aMs = 1000.0 / System.Diagnostics.Stopwatch.Frequency / mPerfFrames;
             int aGCs = GC.CollectionCount(0);
             Console.WriteLine($"[perf] update {mPerfUpdateTicks * aMs:F2}ms draw {mPerfDrawTicks * aMs:F2}ms (max {mPerfMaxDrawTicks * aMs * mPerfFrames:F2}) " +
-                $"calls {mPerfDrawCalls / mPerfFrames} prims {mPerfPrimitives / mPerfFrames} gc0 {aGCs - mPerfGCs} alloc {GC.GetTotalAllocatedBytes() / 1024}K f{DebugScript.Frame}");
+                $"calls {mPerfDrawCalls / mPerfFrames} prims {mPerfPrimitives / mPerfFrames} gc0 {aGCs - mPerfGCs} alloc {GC.GetTotalAllocatedBytes() / 1024}K f{DebugScript.Frame}" +
+                $" {PerfStats.ImageSnapshot.Take().Since(mPerfImages)}");
+            mPerfImages = PerfStats.ImageSnapshot.Take();
             mPerfGCs = aGCs;
             mPerfUpdateTicks = mPerfDrawTicks = mPerfDrawCalls = mPerfPrimitives = mPerfMaxDrawTicks = 0;
             mPerfFrames = 0;

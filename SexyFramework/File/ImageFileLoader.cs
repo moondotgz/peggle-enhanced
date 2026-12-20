@@ -1,5 +1,7 @@
 ﻿using System;
+using System.Collections.Concurrent;
 using System.IO;
+using System.Threading;
 using Microsoft.Xna.Framework.Graphics;
 
 namespace Sexy
@@ -29,15 +31,23 @@ namespace Sexy
             {
                 if (PlatformDecoder != null)
                 {
-                    uint[] decoded = PlatformDecoder(ContentFS.ReadResolvedBytes(theFullPath), out theWidth, out theHeight);
+                    long aReadStart = PerfStats.Now();
+                    byte[] aData = ContentFS.ReadResolvedBytes(theFullPath);
+                    long aDecodeStart = PerfStats.Now();
+                    uint[] decoded = PlatformDecoder(aData, out theWidth, out theHeight);
+                    PerfStats.AddRead(aDecodeStart - aReadStart);
+                    PerfStats.AddDecode(PerfStats.Now() - aDecodeStart);
                     if (decoded != null)
                     {
                         return decoded;
                     }
                 }
+                long aStart = PerfStats.Now();
                 using (Stream s = ContentFS.OpenResolved(theFullPath))
                 using (Texture2D tex = Texture2D.FromStream(theDevice, s))
                 {
+                    // Reading, decoding and the GPU round trip together.
+                    PerfStats.AddDecode(PerfStats.Now() - aStart);
                     theWidth = tex.Width;
                     theHeight = tex.Height;
                     uint[] pixels = new uint[theWidth * theHeight];
@@ -81,18 +91,121 @@ namespace Sexy
 
         public static Texture2D Load(GraphicsDevice theDevice, string thePath)
         {
-            uint[] pixels = LoadBits(theDevice, thePath, out int w, out int h, out bool premultiplied);
-            if (pixels == null)
+            long aStart = PerfStats.BeginImage();
+            uint[] pixels;
+            int w, h;
+            long aPrepStart;
+            if (TakePreload(thePath, out uint[] aPreloaded, out int aPreloadedWidth, out int aPreloadedHeight))
             {
-                return null;
+                // Read, decoded and premultiplied on the preload thread: only the upload is left.
+                pixels = aPreloaded;
+                w = aPreloadedWidth;
+                h = aPreloadedHeight;
+                aPrepStart = PerfStats.Now();
             }
-            if (!premultiplied)
+            else
             {
-                Premultiply(pixels);
+                pixels = LoadBits(theDevice, thePath, out w, out h, out bool premultiplied);
+                if (pixels == null)
+                {
+                    return null;
+                }
+                aPrepStart = PerfStats.Now();
+                if (!premultiplied)
+                {
+                    Premultiply(pixels);
+                }
             }
+            long anUploadStart = PerfStats.Now();
             Texture2D result = new Texture2D(theDevice, w, h, false, SurfaceFormat.Color);
             result.SetData(pixels);
+            PerfStats.EndImage(thePath, aStart, aPrepStart, anUploadStart);
             return result;
+        }
+
+        /// <summary>An image Preload is reading on its own thread, for Load to take.</summary>
+        private sealed class PreloadedImage
+        {
+            public readonly ManualResetEventSlim mDone = new ManualResetEventSlim(false);
+            public uint[] mPixels;
+            public int mWidth, mHeight;
+        }
+
+        private static readonly ConcurrentDictionary<string, PreloadedImage> sPreloads =
+            new ConcurrentDictionary<string, PreloadedImage>(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>
+        /// Starts reading, decoding and premultiplying an image on a background thread, so a later Load of the
+        /// same path only has to upload it (used for the next level's background during Extreme Fever). A
+        /// preload nobody loads is dropped when more than MAX_PRELOADS are waiting.
+        /// </summary>
+        public static void Preload(string thePath)
+        {
+            const int MAX_PRELOADS = 4;
+            if (sPreloads.ContainsKey(thePath))
+            {
+                return;
+            }
+            if (sPreloads.Count >= MAX_PRELOADS)
+            {
+                sPreloads.Clear();
+            }
+            PreloadedImage anImage = new PreloadedImage();
+            if (!sPreloads.TryAdd(thePath, anImage))
+            {
+                return;
+            }
+            Thread aThread = new Thread(() =>
+            {
+                try
+                {
+                    // No GraphicsDevice: without a platform decoder this fails and Load reads the file itself.
+                    uint[] pixels = LoadBits(null, thePath, out int w, out int h, out bool premultiplied);
+                    if (pixels != null && !premultiplied)
+                    {
+                        Premultiply(pixels);
+                    }
+                    anImage.mPixels = pixels;
+                    anImage.mWidth = w;
+                    anImage.mHeight = h;
+                }
+                catch (Exception e)
+                {
+                    Console.WriteLine("ImageFileLoader: can't preload " + thePath + ": " + e.Message);
+                }
+                finally
+                {
+                    anImage.mDone.Set();
+                }
+            });
+            aThread.IsBackground = true;
+            aThread.Name = "Image preload";
+            aThread.Start();
+        }
+
+        /// <summary>The pixels of a preloaded image (waiting for its thread if it isn't done yet).</summary>
+        private static bool TakePreload(string thePath, out uint[] thePixels, out int theWidth, out int theHeight)
+        {
+            thePixels = null;
+            theWidth = theHeight = 0;
+            if (sPreloads.IsEmpty || !sPreloads.TryRemove(thePath, out PreloadedImage anImage))
+            {
+                return false;
+            }
+            long aWaitStart = PerfStats.Now();
+            anImage.mDone.Wait();
+            if (PerfStats.Enabled)
+            {
+                Console.WriteLine($"[perf] preloaded image used (waited {PerfStats.Ms(PerfStats.Now() - aWaitStart):F1}ms): {thePath}");
+            }
+            if (anImage.mPixels == null)
+            {
+                return false;
+            }
+            thePixels = anImage.mPixels;
+            theWidth = anImage.mWidth;
+            theHeight = anImage.mHeight;
+            return true;
         }
 
         /// <summary>
@@ -104,18 +217,22 @@ namespace Sexy
         /// </summary>
         public static Texture2D LoadAtlas(GraphicsDevice theDevice, string thePath, System.Collections.Generic.List<Microsoft.Xna.Framework.Rectangle> theRects)
         {
+            long aStart = PerfStats.BeginImage();
             uint[] pixels = LoadBits(theDevice, thePath, out int w, out int h, out bool premultiplied);
             if (pixels == null)
             {
                 return null;
             }
+            long aPrepStart = PerfStats.Now();
             ExtrudeEdges(pixels, w, h, theRects);
             if (!premultiplied)
             {
                 Premultiply(pixels);
             }
+            long anUploadStart = PerfStats.Now();
             Texture2D result = new Texture2D(theDevice, w, h, false, SurfaceFormat.Color);
             result.SetData(pixels);
+            PerfStats.EndImage(thePath, aStart, aPrepStart, anUploadStart);
             return result;
         }
 

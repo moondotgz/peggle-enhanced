@@ -1716,6 +1716,28 @@ namespace Sexy
             return mPlayerInfo != null && mPlayerInfo.GetMaxLevel() == GetCurLevel();
         }
 
+        /// <summary>
+        /// Port addition: the level IncLevel(1) would move to, without moving there (for preloading its art
+        /// during Extreme Fever). Null at the end of what has been unlocked.
+        /// </summary>
+        public LevelInfo PeekNextLevelInfo()
+        {
+            StageInfo stage = mStageMgr.GetStageInfo(mCurStage);
+            if (stage == null)
+            {
+                return null;
+            }
+            if (mCurLevel + 1 < stage.mLevels.Count)
+            {
+                return stage.GetLevelInfo(mCurLevel + 1);
+            }
+            if (mPlayerInfo == null || mPlayerInfo.mLastAdventureStage < mCurStage)
+            {
+                return null;
+            }
+            return mStageMgr.GetStageInfo(mCurStage + 1)?.GetLevelInfo(0);
+        }
+
         public void IncLevel(int theInc)
         {
             StageInfo stage = mStageMgr.GetStageInfo(mCurStage);

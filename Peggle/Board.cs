@@ -2173,11 +2173,59 @@ namespace Sexy
         }
 
         /// <summary>Loads a level: the shared _base objects first, the level background image, then the level.</summary>
+        /// <summary>
+        /// Port addition: starts reading the next level's background on a background thread
+        /// (ImageFileLoader.Preload), so loading that level after Extreme Fever only has to upload it.
+        /// Adventure and challenge levels only: other modes let the player pick, or pick at random. A wrong
+        /// guess only costs the preload.
+        /// </summary>
+        public void PreloadNextLevel()
+        {
+            string aName = null;
+            if (mGameMode == GameMode.GAMEMODE_CHALLENGE)
+            {
+                if (mTrophyInfo != null && mTrophyLevelIdx + 1 < mTrophyInfo.mLevels.Count)
+                {
+                    aName = mTrophyInfo.mLevels[mTrophyLevelIdx + 1];
+                    if (aName.StartsWith("rand", StringComparison.OrdinalIgnoreCase) || string.Equals(aName, "pick", StringComparison.OrdinalIgnoreCase))
+                    {
+                        aName = null;
+                    }
+                }
+            }
+            else if (mGameMode == GameMode.GAMEMODE_ADVENTURE || mGameMode == GameMode.GAMEMODE_ADVENTURE_NIGHTS)
+            {
+                aName = mApp.PeekNextLevelInfo()?.mName;
+            }
+            if (string.IsNullOrEmpty(aName) || aName[0] == '_')
+            {
+                return;
+            }
+            // The same path LoadLevel2 asks the image manager for.
+            string aBackground = "levels/" + GlobalStaticVars.mResPathPrefix + SexyUtil.GetFileName(aName, true);
+            if (mGameMode == GameMode.GAMEMODE_CHALLENGE && mTrophyInfo.mBackgroundOverride.Length != 0)
+            {
+                aBackground = "levels/" + GlobalStaticVars.mResPathPrefix + mTrophyInfo.mBackgroundOverride;
+            }
+            string aPath = ResourceManager.GetResourceDir() + aBackground;
+            if (CustomLevelPacks.GetActivePackImage(aPath) != null)
+            {
+                return; // a custom pack's art loads through its own path
+            }
+            ImageFileLoader.Preload(aPath);
+        }
+
         public bool LoadLevel2(string theFileName)
         {
             string aFileName = theFileName;
+            // Port addition: how long each part of loading a level takes (PerfStats).
+            long aPerfStart = PerfStats.Now();
+            PerfStats.ImageSnapshot aPerfImages = PerfStats.ImageSnapshot.Take();
+            PerfStats.GcSnapshot aPerfGc = PerfStats.GcSnapshot.Take();
+            long aPerfBgImage = 0, aPerfBgPoly = 0;
             mGenericBackground = true;
             Clear(false);
+            long aPerfCleared = PerfStats.Now();
             mLevelName = "";
             // Port addition: a custom level pack's level uses the pack's art (CustomLevelPacks).
             CustomLevelPacks.SetActiveLevel(aFileName);
@@ -2189,6 +2237,7 @@ namespace Sexy
                 Clear(true);
                 return false;
             }
+            long aPerfLevel = PerfStats.Now();
             if (aName.Length != 0 && aName[0] == '_')
             {
                 mBaseLevel = true;
@@ -2203,6 +2252,7 @@ namespace Sexy
                 anObj.mDrawSort = true;
                 AddObj(anObj);
             }
+            long aPerfBase = PerfStats.Now();
             if (!mBaseLevel)
             {
                 string aBackground = "levels/" + GlobalStaticVars.mResPathPrefix + SexyUtil.GetFileName(aName, true);
@@ -2212,12 +2262,14 @@ namespace Sexy
                 }
                 bool wasCached = false;
                 Image anImage = PhysObj.GetImageMgr().GetImage(ResourceManager.GetResourceDir() + aBackground, out wasCached, true);
+                aPerfBgImage = PerfStats.Now();
                 if (anImage != null)
                 {
                     Poly aPoly = new Poly();
                     aPoly.mImageName = aBackground;
                     aPoly.mBackground = true;
                     aPoly.LoadImage();
+                    aPerfBgPoly = PerfStats.Now();
                     aPoly.mCollidable = false;
                     aPoly.mImageCached = wasCached;
                     if (aPoly.mImage != null)
@@ -2245,11 +2297,13 @@ namespace Sexy
                     AddObj(aPoly);
                 }
             }
+            long aPerfBackground = PerfStats.Now();
             foreach (PhysObj anObj in aLevelObjs)
             {
                 anObj.mDrawSort = false;
                 AddObj(anObj);
             }
+            long aPerfObjects = PerfStats.Now();
             mLevelName = aFileName;
             if (mApp.mGameMode == GameMode.GAMEMODE_NONE)
             {
@@ -2261,6 +2315,17 @@ namespace Sexy
             }
             SetupLevel();
             CheckForBackground();
+            if (PerfStats.Enabled)
+            {
+                long anEnd = PerfStats.Now();
+                Console.WriteLine($"[perf] level {SexyUtil.GetFileName(aFileName, false)} {PerfStats.Ms(anEnd - aPerfStart):F1}ms: " +
+                    $"clear {PerfStats.Ms(aPerfCleared - aPerfStart):F1} level {PerfStats.Ms(aPerfLevel - aPerfCleared):F1} " +
+                    $"base {PerfStats.Ms(aPerfBase - aPerfLevel):F1} background {PerfStats.Ms(aPerfBackground - aPerfBase):F1} " +
+                    (aPerfBgImage != 0 ? $"(get {PerfStats.Ms(aPerfBgImage - aPerfBase):F1} " : "(") +
+                    (aPerfBgPoly != 0 ? $"poly {PerfStats.Ms(aPerfBgPoly - aPerfBgImage):F1} rest {PerfStats.Ms(aPerfBackground - aPerfBgPoly):F1}) " : ") ") +
+                    $"objects {PerfStats.Ms(aPerfObjects - aPerfBackground):F1} setup {PerfStats.Ms(anEnd - aPerfObjects):F1}, " +
+                    PerfStats.ImageSnapshot.Take().Since(aPerfImages) + ", " + PerfStats.GcSnapshot.Take().Since(aPerfGc));
+            }
             return true;
         }
 
