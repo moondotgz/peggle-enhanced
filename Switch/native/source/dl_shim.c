@@ -142,6 +142,7 @@ void *dlshim_getSymbol(void *handle, const char *name, char **err, void *user_da
 		case MG_HANDLE_OPENAL: resolvedLibrary = "OpenAL (MonoGame)"; symbol = getsym_MgOpenAL(name); break;
 		case MG_HANDLE_LIBDL:  resolvedLibrary = "libdl (MonoGame)";  symbol = getsym_MgLibDl(name);  break;
 		case MG_HANDLE_LIBC:   resolvedLibrary = "libc (MonoGame)";   symbol = getsym_MgLibC(name);   break;
+		case MG_HANDLE_PEGGLE: resolvedLibrary = "peggle_native";     symbol = getsym_PeggleNative(name); break;
 	}
 
     if (symbol) {

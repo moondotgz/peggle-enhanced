@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    The game as a Nintendo Switch homebrew .nro, running on mono-nx (see Switch/README.md).
+    Build: Switch/build.sh peggle [HD|iPhone]. It passes PeggleSwitch=true, which builds the shared projects
+    for net9.0 (mono-nx's class library) with PEGGLE_SWITCH defined (Directory.Build.props).
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net9.0</TargetFramework>
+    <RootNamespace>Peggle.Switch</RootNamespace>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <AssemblyName>PeggleHD</AssemblyName>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- The Switch build loads the managed .dll files; no native apphost is needed. -->
+    <UseAppHost>false</UseAppHost>
+    <TieredPGO>false</TieredPGO>
+    <!-- NativeImageDecoder passes pinned buffers to the .nro's stb_image. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(PeggleEdition)' == 'iPhone'">
+    <AssemblyName>Peggle</AssemblyName>
+  </PropertyGroup>
+  <Target Name="CheckPeggleSwitch" BeforeTargets="Build;Restore" Condition="'$(PeggleSwitch)' != 'true'">
+    <Error Text="Build the Switch project with -p:PeggleSwitch=true (Switch/build.sh peggle does)." />
+  </Target>
+  <ItemGroup>
+    <PackageReference Include="MonoGame.Framework.DesktopGL" Version="3.8.4.1" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\Peggle\Peggle.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Same converted game assets as Peggle.Desktop. -->
+    <Content Include="..\..\Peggle\Content.Shared\**\*" LinkBase="Content" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\Peggle\Content.$(PeggleEdition)\**\*" LinkBase="Content" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

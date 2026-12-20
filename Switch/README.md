@@ -27,6 +27,15 @@ Switch/build.sh hello
 
 Copy everything inside `Switch/out/HelloSwitch/sdcard` to the root of the SD card.
 
+The game itself builds the same way with `Switch/build.sh peggle` (or `peggle iPhone`), into
+`Switch/out/PeggleHD/sdcard` (or `Switch/out/Peggle/sdcard`). `PeggleSwitch/` is its entry point; it builds the
+shared projects for net9.0 with `PEGGLE_SWITCH` defined, which makes the game run as on phones (full screen, touch,
+lazy loading). Saves go to `save/` and custom level packs to `levelpacks/`, next to the `.nro`.
+
+To test without going through Hekate's USB mass storage, run haze (MTP) from the Homebrew Menu and use
+`Switch/mtp.sh push peggle` (the `.nro` and `.dll` files; `push-all` sends Content too, slowly) and
+`Switch/mtp.sh log` (fetches `sd:/mono/log.txt` into `Switch/out/logs`). It needs KDE's `kioclient`.
+
 ## Running
 
 Start the Homebrew Menu by **holding R while launching a game** (full application mode). The album applet

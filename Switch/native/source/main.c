@@ -2,6 +2,7 @@
 // managed game that sits next to the .nro, e.g. sdmc:/switch/HelloSwitch/HelloSwitch.dll.
 // Based on mono-nx native/interpreter/source/main.c (MIT, see ../LICENSE.mono-nx).
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "core.h"
@@ -38,10 +39,24 @@ static char *assembly_path(int argc, char *argv[])
     return path;
 }
 
+// mono-nx's file log (file_io_redirect in config.ini, opened with fopen(path, "a") in io_util.c) is fully
+// buffered, so a crash or a hard exit loses its last few KiB, which is where the error is. The Makefile links
+// with -Wl,--wrap=fopen so the log can be made line buffered: each line reaches the SD card when it is written.
+FILE *__real_fopen(const char *path, const char *mode);
+
+FILE *__wrap_fopen(const char *path, const char *mode)
+{
+    FILE *f = __real_fopen(path, mode);
+    if (f && mode && mode[0] == 'a' && path && strstr(path, "/mono/"))
+        setvbuf(f, NULL, _IOLBF, 0);
+    return f;
+}
+
 int main(int argc, char *argv[])
 {
     if (!application_initialize(CONFIG_INI_PATH))
         return 1;
+
 
     mono_jit_set_aot_mode(MONO_AOT_MODE_INTERP_ONLY);
 
@@ -72,7 +87,8 @@ int main(int argc, char *argv[])
     }
 
     char *monoargs[] = {launch_dll};
-    mono_jit_exec(domain, assembly, 1, monoargs);
+    int exit_code = mono_jit_exec(domain, assembly, 1, monoargs);
+    io_debugf("Game exited with code %d", exit_code);
 
     mono_jit_cleanup(domain);
     free(launch_dll);

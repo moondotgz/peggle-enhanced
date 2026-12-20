@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Builds a Switch homebrew SD card folder for one of the MonoGame projects in this repo.
 #
-#   Switch/build.sh hello      # Switch/HelloSwitch bring-up test
+#   Switch/build.sh hello              # Switch/HelloSwitch bring-up test
+#   Switch/build.sh peggle [HD|iPhone] # the game (default edition HD)
 #
 # Needs: the .NET SDK, Docker, and a mono-nx toolchain folder (MONO_NX) holding
 #   mono-nx/      a clone of https://github.com/exelix11/mono-nx with mono-nx-sdk-linux-x64.zip unpacked in it
@@ -16,13 +17,26 @@ MONO_NX="$TOOLCHAIN/mono-nx"
 SD_FILES_ZIP="${SD_FILES_ZIP:-$TOOLCHAIN/sdk-dl/sd_files.zip}"
 IMAGE="${DEVKITPRO_IMAGE:-devkitpro/devkita64:20260219}"
 
+BUILD_ARGS=()
+COPY_CONTENT=0
 case "${1:-hello}" in
     hello)
         NAME=HelloSwitch
         PROJECT="$HERE/HelloSwitch/HelloSwitch.csproj"
         ;;
+    peggle)
+        EDITION="${2:-HD}"
+        case "$EDITION" in
+            HD) NAME=PeggleHD ;;
+            iPhone) NAME=Peggle ;;
+            *) echo "edition must be HD or iPhone" >&2; exit 1 ;;
+        esac
+        PROJECT="$HERE/PeggleSwitch/PeggleSwitch.csproj"
+        BUILD_ARGS=(-p:PeggleSwitch=true "-p:PeggleEdition=$EDITION")
+        COPY_CONTENT=1
+        ;;
     *)
-        echo "usage: $0 hello" >&2
+        echo "usage: $0 hello | peggle [HD|iPhone]" >&2
         exit 1
         ;;
 esac
@@ -38,7 +52,7 @@ rm -rf "$OUT"
 mkdir -p "$MANAGED" "$SD/switch/$NAME"
 
 echo "== Building managed code"
-dotnet build "$PROJECT" -c Release -o "$MANAGED" -v quiet -nologo
+dotnet build "$PROJECT" -c Release -o "$MANAGED" -v quiet -nologo "${BUILD_ARGS[@]}"
 
 echo "== Building $NAME.nro"
 docker run --rm -u "$(id -u):$(id -g)" \
@@ -49,6 +63,9 @@ echo "== Assembling SD card folder"
 cp "$HERE/native/out/$NAME/$NAME.nro" "$SD/switch/$NAME/"
 # Managed assemblies only: the native SDL/OpenAL builds under runtimes/ are for desktop.
 cp "$MANAGED"/*.dll "$SD/switch/$NAME/"
+if [ "$COPY_CONTENT" = 1 ]; then
+    cp -r "$MANAGED/Content" "$SD/switch/$NAME/"
+fi
 unzip -q -o "$SD_FILES_ZIP" 'mono/*' -d "$SD"
 rm -f "$SD"/mono/*.dll "$SD"/mono/*.exe "$SD"/mono/*.nro   # mono-nx's demo programs
 cp "$HERE/config.ini" "$SD/mono/config.ini"

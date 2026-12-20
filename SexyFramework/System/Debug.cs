@@ -49,7 +49,12 @@ namespace Sexy
         private static void LoggerConsole(string s, DebugType msgtype) 
         {
 #if NET5_0_OR_GREATER
+#if PEGGLE_SWITCH
+            // mono-nx's console is a log file: no colors (Console.ForegroundColor throws PlatformNotSupportedException).
+            if (true)
+#else
             if (OperatingSystem.IsAndroid() || OperatingSystem.IsBrowser() || OperatingSystem.IsIOS() || OperatingSystem.IsTvOS())
+#endif
             { /* Unsupported, see https://github.com/dotnet/dotnet-api-docs/blob/main/xml/System/Console.xml */
                 Console.WriteLine(s);
             }

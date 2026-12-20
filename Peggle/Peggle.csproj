@@ -1,6 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
+    <!-- Switch homebrew (Switch/build.sh peggle): mono-nx ships the .NET 9 class library. -->
+    <TargetFramework Condition="'$(PeggleSwitch)' == 'true'">net9.0</TargetFramework>
     <RootNamespace>Sexy</RootNamespace>
     <!-- Not "Peggle": the iPhone edition's executable is Peggle.exe/Peggle.dll. -->
     <AssemblyName>PeggleGame</AssemblyName>

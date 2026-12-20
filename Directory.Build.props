@@ -18,4 +18,13 @@
     <BaseOutputPath>bin\iPhone\</BaseOutputPath>
     <BaseIntermediateOutputPath>obj\iPhone\</BaseIntermediateOutputPath>
   </PropertyGroup>
+  <!--
+    Nintendo Switch homebrew (Switch/build.sh peggle): PeggleSwitch=true builds the game for net9.0 (mono-nx's
+    class library) with PEGGLE_SWITCH defined, in its own bin/obj folders.
+  -->
+  <PropertyGroup Condition="'$(PeggleSwitch)' == 'true'">
+    <DefineConstants>$(DefineConstants);PEGGLE_SWITCH</DefineConstants>
+    <BaseOutputPath>bin\Switch\$(PeggleEdition)\</BaseOutputPath>
+    <BaseIntermediateOutputPath>obj\Switch\$(PeggleEdition)\</BaseIntermediateOutputPath>
+  </PropertyGroup>
 </Project>

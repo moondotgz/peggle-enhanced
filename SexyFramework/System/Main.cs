@@ -21,10 +21,14 @@ namespace Sexy
         public static Point? NativeScreenSize;
 
         /// <summary>
-        /// Port: phones and tablets (Android, iOS). Full screen, touch only, lazy loading and no PC Controls;
-        /// desktops get a resizable window with mouse, keyboard and text input.
+        /// Port: phones and tablets (Android, iOS), and the Switch homebrew build. Full screen, touch only,
+        /// lazy loading and no PC Controls; desktops get a resizable window with mouse, keyboard and text input.
         /// </summary>
+#if PEGGLE_SWITCH
+        public static bool IsMobile => true;
+#else
         public static bool IsMobile => OperatingSystem.IsAndroid() || OperatingSystem.IsIOS();
+#endif
 
         /// <summary>Set by the platform (Android's back button); handled as a back press on the next update.</summary>
         public static volatile bool BackRequested;
@@ -73,6 +77,14 @@ namespace Sexy
         private static bool wantToSuppressDraw;
 
         private MouseState previousMouseState;
+
+#if PEGGLE_SWITCH
+        // Switch: SDL reports the touch screen both as touches and as a mouse. MonoGame's touches are used once
+        // one arrives; until then the mouse SDL makes from them stands in for them.
+        private bool mSwitchTouchSeen;
+        private bool mSwitchMouseLogged;
+        private bool? mSwitchPadLogged;
+#endif
 
         // UIKit-style tap counting (UITouch.tapCount): the game toggles its zoom on a double tap.
         private const double MULTI_TAP_SECONDS = 0.35;
@@ -340,7 +352,16 @@ namespace Sexy
             SexyAppBase app = GlobalStaticVars.gSexyAppBase;
             ScreenScales s = app.mScreenScales;
             // Mobile input is touch only (below); polling the mouse there too would double taps.
+#if PEGGLE_SWITCH
+            MouseState msstate = mSwitchTouchSeen ? previousMouseState : Mouse.GetState();
+            if (!mSwitchTouchSeen && !mSwitchMouseLogged && msstate.LeftButton == ButtonState.Pressed)
+            {
+                mSwitchMouseLogged = true;
+                Console.WriteLine("Switch input: touch screen arrives as the mouse at " + msstate.Position);
+            }
+#else
             MouseState msstate = IsMobile ? previousMouseState : Mouse.GetState();
+#endif
             CGPoint mouse = s.InvMapTouch(new CGPoint(msstate.Position.X, msstate.Position.Y));
             int mx = (int)mouse.x;
             int my = (int)mouse.y;
@@ -393,6 +414,14 @@ namespace Sexy
                 app.mWidgetManager.MouseWheel(msstate.ScrollWheelValue - previousMouseState.ScrollWheelValue);
             }
             GamePadState pad = GamePad.GetState(PlayerIndex.One);
+#if PEGGLE_SWITCH
+            if (mSwitchPadLogged != pad.IsConnected)
+            {
+                mSwitchPadLogged = pad.IsConnected;
+                GamePadCapabilities aCaps = GamePad.GetCapabilities(PlayerIndex.One);
+                Console.WriteLine("Switch input: controller 1 " + (pad.IsConnected ? "connected: " + aCaps.DisplayName : "not connected"));
+            }
+#endif
             KeyboardState keys = Keyboard.GetState();
             if ((keys.IsKeyDown(Keys.Escape) && previousKeyboardState.IsKeyUp(Keys.Escape)) || BackRequested)
             {
@@ -401,7 +430,15 @@ namespace Sexy
             }
             HandleGamePad(app, pad, gameTime);
             bool began = false;
-            foreach (TouchLocation touchLocation in TouchPanel.GetState())
+            TouchCollection aTouches = TouchPanel.GetState();
+#if PEGGLE_SWITCH
+            if (aTouches.Count > 0 && !mSwitchTouchSeen)
+            {
+                mSwitchTouchSeen = true;
+                Console.WriteLine("Switch input: touch screen arrives as touches at " + aTouches[0].Position);
+            }
+#endif
+            foreach (TouchLocation touchLocation in aTouches)
             {
                 _Touch touch = default(_Touch);
                 touch.location.mX = s.InvMapTouchX(touchLocation.Position.X);

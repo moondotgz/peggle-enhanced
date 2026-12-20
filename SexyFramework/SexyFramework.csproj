@@ -2,6 +2,8 @@
   <!-- SexyApp framework layer, based on the PlantsVsZombies.NET "Sexy" port (iPhone-era SexyApp branch, same lineage as Peggle iOS). -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
+    <!-- Switch homebrew (Switch/build.sh peggle): mono-nx ships the .NET 9 class library. -->
+    <TargetFramework Condition="'$(PeggleSwitch)' == 'true'">net9.0</TargetFramework>
     <RootNamespace>Sexy</RootNamespace>
     <Nullable>disable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
